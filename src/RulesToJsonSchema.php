@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Enum;
 use Illuminate\Validation\Rules\In;
+use Illuminate\Validation\Rules\RequiredIf;
 use ReflectionProperty;
 use Stringable;
 use Throwable;
@@ -108,6 +109,10 @@ class RulesToJsonSchema
             $schema[$maxKey] = $limits['max'] + 0;
         }
 
+        if (isset($schema['enum'], $flags['nullable']) && ! in_array(null, $schema['enum'], true)) {
+            $schema['enum'][] = null;
+        }
+
         if ($requiredIf) {
             $schema['x-required-if'] = implode('|', $requiredIf);
         }
@@ -152,7 +157,15 @@ class RulesToJsonSchema
                 break;
             case 'date_format':
                 $flags['string'] = true;
-                $schema['format'] = str_contains((string) $params, 'H') ? 'date-time' : 'date';
+                $hasDate = preg_match('/[dDjzmMnFYyocrU]/', (string) $params) === 1;
+                $hasTime = preg_match('/[gGhHis]/', (string) $params) === 1;
+
+                if ($hasDate) {
+                    $schema['format'] = $hasTime ? 'date-time' : 'date';
+                } else {
+                    // A time of day alone has no JSON Schema format
+                    $schema['x-format'] = $params;
+                }
                 break;
             case 'email':
             case 'uuid':
@@ -194,6 +207,19 @@ class RulesToJsonSchema
     protected static function parseObject(object $rule, array &$flags, array &$limits, array &$schema, array &$requiredIf): void
     {
         switch (true) {
+            case $rule instanceof RequiredIf:
+                // Rule::requiredIf(fn () => ...) is decided at validation time, never call it here
+                $condition = static::read($rule, 'condition');
+
+                if (is_callable($condition)) {
+                    $requiredIf[] = 'required_if';
+                } elseif ($condition) {
+                    $flags['required'] = true;
+                }
+                break;
+            case property_exists($rule, 'condition') && is_callable(static::read($rule, 'condition')):
+                // ExcludeIf, ProhibitedIf and friends would run their closure when cast to a string
+                break;
             case $rule instanceof ModelExists:
                 $flags['model'] = true;
                 $model = static::read($rule, 'model');

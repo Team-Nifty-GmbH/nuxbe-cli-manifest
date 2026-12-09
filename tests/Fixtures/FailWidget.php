@@ -4,9 +4,12 @@ namespace TeamNiftyGmbH\NuxbeCliManifest\Tests\Fixtures;
 
 use FluxErp\Actions\FluxAction;
 use RuntimeException;
+use Throwable;
 
 class FailWidget extends FluxAction
 {
+    public static ?Throwable $throwable = null;
+
     public static function models(): array
     {
         return [];
@@ -14,6 +17,6 @@ class FailWidget extends FluxAction
 
     public function performAction(): mixed
     {
-        throw new RuntimeException('widget unreachable');
+        throw static::$throwable ?? new RuntimeException('widget unreachable');
     }
 }

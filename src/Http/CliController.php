@@ -3,16 +3,19 @@
 namespace TeamNiftyGmbH\NuxbeCliManifest\Http;
 
 use Composer\InstalledVersions;
-use Exception;
 use FluxErp\Actions\ActionManager;
+use FluxErp\Actions\FluxAction;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use RuntimeException;
 use Spatie\Permission\Exceptions\UnauthorizedException;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use TeamNiftyGmbH\NuxbeCliManifest\RulesToJsonSchema;
 use Throwable;
 
@@ -26,13 +29,18 @@ class CliController
             ? InstalledVersions::getPrettyVersion('team-nifty-gmbh/flux-erp')
             : null;
 
+        // Actions without a permission of their own are never offered, so they are not even instantiated
         $classes = app(ActionManager::class)->all()
-            ->mapWithKeys(fn (array $action, string $name) => [$name => resolve_static($action['class'], 'class')])
+            ->map(fn (array $action) => $this->resolveClass($action['class']))
+            ->filter(fn (?string $class) => $class && $class::hasPermission())
             ->sortKeys();
 
-        // One hour TTL:, rule changes without a class or version change show up after that
+        // Installed packages change rules and MCP tools without changing any action class
+        $packages = hash('sha256', json_encode(InstalledVersions::getAllRawData()));
+
+        // One hour TTL: rule changes in app code without a class or package change show up after that
         $schemas = Cache::remember(
-            'nuxbe-cli-manifest.schemas.'.hash('sha256', json_encode([$fluxVersion, $classes])),
+            'nuxbe-cli-manifest.schemas.'.hash('sha256', json_encode([$packages, $classes])),
             3600,
             fn () => $classes->map(fn (string $class) => $this->schema($class))->all()
         );
@@ -57,13 +65,13 @@ class CliController
             ->unique()
             ->sort()
             ->map(fn (string $uri) => [
-                'name' => $uri === 'nuxbe-mcp' ? 'nuxbe' : Str::afterLast($uri, '/'),
+                'name' => $uri === 'nuxbe-mcp' ? 'nuxbe' : str_replace('/', '-', Str::after($uri, 'nuxbe-mcp/')),
                 'path' => '/'.$uri,
             ])
             ->values()
             ->all();
 
-        $hash = hash('sha256', json_encode([$fluxVersion, $actions, $mcpServers]));
+        $hash = hash('sha256', json_encode([$fluxVersion, $packages, $actions, $mcpServers]));
 
         $response = response()->json([
             'manifest_version' => static::MANIFEST_VERSION,
@@ -93,13 +101,15 @@ class CliController
 
     protected function run(Request $request, string $name, bool $execute): JsonResponse
     {
-        $action = app(ActionManager::class)->get($name);
+        $class = ($action = app(ActionManager::class)->get($name))
+            ? $this->resolveClass($action['class'])
+            : null;
 
-        if (! $action) {
+        if (! $class) {
             return response()->json(['message' => 'action not found'], Response::HTTP_NOT_FOUND);
         }
 
-        if (! $this->allowed($request, resolve_static($action['class'], 'class'))) {
+        if (! $this->allowed($request, $class)) {
             return response()->json(
                 ['message' => 'forbidden', 'errors' => 'action.'.$name],
                 Response::HTTP_FORBIDDEN
@@ -108,7 +118,7 @@ class CliController
 
         try {
             // Only the JSON body is action data, route parameters and the query string stay out
-            $instance = $action['class']::make($request->json()->all())
+            $instance = $class::make($request->json()->all())
                 ->checkPermission()
                 ->validate();
 
@@ -135,7 +145,13 @@ class CliController
                 ['message' => 'forbidden', 'errors' => $e->getMessage()],
                 Response::HTTP_FORBIDDEN
             );
-        } catch (Exception $e) {
+        } catch (HttpExceptionInterface $e) {
+            throw $e;
+        } catch (ModelNotFoundException) {
+            return response()->json(['message' => 'not found'], Response::HTTP_NOT_FOUND);
+        } catch (Throwable $e) {
+            report($e);
+
             return response()->json(
                 ['message' => 'internal server error', 'errors' => app()->isProduction() ? null : $e->getMessage()],
                 Response::HTTP_INTERNAL_SERVER_ERROR
@@ -158,6 +174,26 @@ class CliController
             return (bool) $request->user()?->can('action.'.$class::name());
         } catch (Throwable) {
             return false;
+        }
+    }
+
+    /**
+     * A stale entry in the action cache must not take the whole manifest down.
+     */
+    protected function resolveClass(string $class): ?string
+    {
+        try {
+            $resolved = resolve_static($class, 'class');
+
+            if (is_string($resolved) && is_a($resolved, FluxAction::class, true)) {
+                return $resolved;
+            }
+
+            throw new RuntimeException('Action class ['.$class.'] does not resolve to a FluxAction');
+        } catch (Throwable $e) {
+            report($e);
+
+            return null;
         }
     }
 
