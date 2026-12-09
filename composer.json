@@ -1,0 +1,53 @@
+{
+    "name": "team-nifty-gmbh/nuxbe-cli-manifest",
+    "description": "Command manifest and action endpoints for the nuxbe CLI on Flux ERP instances",
+    "type": "library",
+    "license": "MIT",
+    "homepage": "https://github.com/Team-Nifty-GmbH/nuxbe-cli-manifest",
+    "autoload": {
+        "psr-4": {
+            "TeamNiftyGmbH\\NuxbeCliManifest\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "TeamNiftyGmbH\\NuxbeCliManifest\\Tests\\": "tests/"
+        }
+    },
+    "authors": [
+        {
+            "name": "Team Nifty GmbH",
+            "email": "dev@team-nifty.com"
+        }
+    ],
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "require": {
+        "php": "^8.4",
+        "team-nifty-gmbh/flux-erp": "^1.14"
+    },
+    "require-dev": {
+        "laravel/pint": "^1.25",
+        "orchestra/testbench": "^11.0",
+        "pestphp/pest": "^5.0"
+    },
+    "scripts": {
+        "test": "./vendor/bin/pest",
+        "lint": "./vendor/bin/pint --test",
+        "format": "./vendor/bin/pint"
+    },
+    "config": {
+        "sort-packages": true,
+        "allow-plugins": {
+            "pestphp/pest-plugin": true,
+            "php-http/discovery": true
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "TeamNiftyGmbH\\NuxbeCliManifest\\NuxbeCliManifestServiceProvider"
+            ]
+        }
+    }
+}
