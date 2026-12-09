@@ -24,7 +24,11 @@
     "prefer-stable": true,
     "require": {
         "php": "^8.4",
-        "team-nifty-gmbh/flux-erp": "^1.14"
+        "team-nifty-gmbh/flux-erp": "^1.14",
+        "team-nifty-gmbh/nuxbe-oauth": "^0.1.1"
+    },
+    "conflict": {
+        "team-nifty-gmbh/nuxbe-ai": "<4.27.0"
     },
     "require-dev": {
         "laravel/pint": "^1.25",
