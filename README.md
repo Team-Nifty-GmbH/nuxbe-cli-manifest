@@ -53,7 +53,7 @@ All routes use the same middleware as the Flux API: `throttle:api`, `auth:sanctu
 | --- | --- |
 | `hash` | SHA-256 over flux version, actions and MCP servers. Also sent as `ETag`. |
 | `flux_version` | Installed version of `team-nifty-gmbh/flux-erp`, or `null`. |
-| `actions` | Actions the current user may run, sorted by name. `permission` is `null` for actions without a permission check. `class` is the class that actually runs, after container bindings. |
+| `actions` | Actions the current user was explicitly granted (`action.<name>` permission), sorted by name. Actions without a permission check of their own are internal and never offered or run here. `class` is the class that actually runs, after container bindings. |
 | `schema` | JSON Schema of the action data, converted from the Laravel validation rules. An action whose rules cannot be read gets `{"type": "object"}`. |
 | `mcp_servers` | Routes at `nuxbe-mcp` or below, sorted by path. May be empty. |
 

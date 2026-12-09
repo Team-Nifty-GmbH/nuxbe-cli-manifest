@@ -7,15 +7,16 @@ use Illuminate\Support\Facades\Route;
 use TeamNiftyGmbH\NuxbeCliManifest\Tests\Fixtures\CreateWidget;
 use TeamNiftyGmbH\NuxbeCliManifest\Tests\Fixtures\Custom\UpdateWidget as CustomUpdateWidget;
 use TeamNiftyGmbH\NuxbeCliManifest\Tests\Fixtures\DeleteWidget;
+use TeamNiftyGmbH\NuxbeCliManifest\Tests\Fixtures\FailWidget;
 use TeamNiftyGmbH\NuxbeCliManifest\Tests\Fixtures\PingWidget;
 use TeamNiftyGmbH\NuxbeCliManifest\Tests\Fixtures\UpdateWidget;
 
 beforeEach(function (): void {
-    foreach ([CreateWidget::class, UpdateWidget::class, DeleteWidget::class, PingWidget::class] as $class) {
+    foreach ([CreateWidget::class, UpdateWidget::class, DeleteWidget::class, PingWidget::class, FailWidget::class] as $class) {
         app(ActionManager::class)->register($class::name(), $class);
     }
 
-    $granted = ['action.widget.create', 'action.widget.update'];
+    $granted = ['action.widget.create', 'action.widget.update', 'action.widget.fail'];
     Gate::before(fn ($user, string $ability) => in_array($ability, $granted, true) ? true : null);
 
     CreateWidget::$executed = false;
@@ -30,7 +31,7 @@ test('manifest lists only permitted actions with schema', function (): void {
     expect($response->json('manifest_version'))->toBe(1)
         ->and($response->json('flux_version'))->toBeString()
         ->and(array_column($response->json('actions'), 'name'))
-        ->toBe(['widget.create', 'widget.ping', 'widget.update'])
+        ->toBe(['widget.create', 'widget.fail', 'widget.update'])
         ->and($response->json('actions.0'))->toBe([
             'name' => 'widget.create',
             'description' => 'create widget',
@@ -46,7 +47,6 @@ test('manifest lists only permitted actions with schema', function (): void {
                 'required' => ['name'],
             ],
         ])
-        ->and($response->json('actions.1.permission'))->toBeNull()
         ->and($response->json('mcp_servers'))->toBe([]);
 });
 
@@ -122,8 +122,19 @@ test('execute is forbidden without the permission', function (): void {
         ->assertJsonPath('errors', fn ($errors) => is_string($errors));
 });
 
-test('execute turns an exception into a 500', function (): void {
+test('actions without a permission of their own are never offered or run', function (): void {
+    Gate::before(fn () => true);
+
+    expect(array_column($this->getJson('/api/cli/manifest')->json('actions'), 'name'))
+        ->not->toContain('widget.ping');
+
     $this->postJson('/api/cli/actions/widget.ping', [])
+        ->assertForbidden()
+        ->assertJsonPath('message', 'forbidden');
+});
+
+test('execute turns an exception into a 500', function (): void {
+    $this->postJson('/api/cli/actions/widget.fail', [])
         ->assertInternalServerError()
         ->assertExactJson(['message' => 'internal server error', 'errors' => 'widget unreachable']);
 });

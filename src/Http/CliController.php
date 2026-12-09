@@ -38,12 +38,12 @@ class CliController
         );
 
         $actions = $classes
-            ->filter(fn (string $class) => $class::canPerformAction(false))
+            ->filter(fn (string $class) => $this->allowed($request, $class))
             ->map(fn (string $class, string $name) => [
                 'name' => $name,
                 'description' => $class::description(),
                 'models' => array_map(class_basename(...), $class::models()),
-                'permission' => $class::hasPermission() ? 'action.'.$class::name() : null,
+                'permission' => 'action.'.$class::name(),
                 'class' => $class,
                 'schema' => $schemas[$name] ?? ['type' => 'object'],
             ])
@@ -99,6 +99,13 @@ class CliController
             return response()->json(['message' => 'action not found'], Response::HTTP_NOT_FOUND);
         }
 
+        if (! $this->allowed($request, resolve_static($action['class'], 'class'))) {
+            return response()->json(
+                ['message' => 'forbidden', 'errors' => 'action.'.$name],
+                Response::HTTP_FORBIDDEN
+            );
+        }
+
         try {
             // Only the JSON body is action data, route parameters and the query string stay out
             $instance = $action['class']::make($request->json()->all())
@@ -133,6 +140,24 @@ class CliController
                 ['message' => 'internal server error', 'errors' => app()->isProduction() ? null : $e->getMessage()],
                 Response::HTTP_INTERNAL_SERVER_ERROR
             );
+        }
+    }
+
+    /**
+     * Stricter than FluxAction::canPerformAction(): actions without a permission are internal
+     * (some of them mint tokens or touch carts of other users) and a permission missing from
+     * the store grants nothing, so only an explicitly granted permission opens an action here.
+     */
+    protected function allowed(Request $request, string $class): bool
+    {
+        if (! $class::hasPermission()) {
+            return false;
+        }
+
+        try {
+            return (bool) $request->user()?->can('action.'.$class::name());
+        } catch (Throwable) {
+            return false;
         }
     }
 

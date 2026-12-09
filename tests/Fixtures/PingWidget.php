@@ -3,7 +3,6 @@
 namespace TeamNiftyGmbH\NuxbeCliManifest\Tests\Fixtures;
 
 use FluxErp\Actions\FluxAction;
-use RuntimeException;
 
 class PingWidget extends FluxAction
 {
@@ -16,6 +15,6 @@ class PingWidget extends FluxAction
 
     public function performAction(): mixed
     {
-        throw new RuntimeException('widget unreachable');
+        return true;
     }
 }

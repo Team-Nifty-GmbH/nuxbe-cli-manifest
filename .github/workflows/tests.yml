@@ -17,7 +17,7 @@ permissions:
 jobs:
   tests:
     name: Tests
-    runs-on: [self-hosted, Linux]
+    runs-on: ubuntu-latest  # public repo: never run fork code on our self-hosted runners
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
