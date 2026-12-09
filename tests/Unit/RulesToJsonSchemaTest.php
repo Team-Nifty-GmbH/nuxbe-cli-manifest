@@ -233,3 +233,8 @@ test('a time only date format keeps the format as a hint', function (): void {
     expect(schema(['opens_at' => 'date_format:H:i'])['properties']['opens_at'])
         ->toBe(['x-format' => 'H:i', 'type' => 'string']);
 });
+
+test('iso, rfc and unix timestamp date formats are date-time', function (string $format): void {
+    expect(schema(['at' => 'date_format:'.$format])['properties']['at'])
+        ->toBe(['format' => 'date-time', 'type' => 'string']);
+})->with(['c', 'r', 'U']);

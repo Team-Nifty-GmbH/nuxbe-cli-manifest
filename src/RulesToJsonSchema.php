@@ -160,7 +160,10 @@ class RulesToJsonSchema
                 $hasDate = preg_match('/[dDjzmMnFYyocrU]/', (string) $params) === 1;
                 $hasTime = preg_match('/[gGhHis]/', (string) $params) === 1;
 
-                if ($hasDate) {
+                if (preg_match('/[crU]/', (string) $params) === 1) {
+                    // ISO 8601, RFC 2822 and Unix timestamps carry date and time
+                    $schema['format'] = 'date-time';
+                } elseif ($hasDate) {
                     $schema['format'] = $hasTime ? 'date-time' : 'date';
                 } else {
                     // A time of day alone has no JSON Schema format

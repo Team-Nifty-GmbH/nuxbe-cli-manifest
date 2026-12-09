@@ -59,7 +59,7 @@ Any action whose `action.<name>` permission is granted to the user becomes calla
 | `flux_version` | Installed version of `team-nifty-gmbh/flux-erp`, or `null`. |
 | `actions` | Actions the current user was explicitly granted (`action.<name>` permission), sorted by name. Actions without a permission check of their own are internal and never offered or run here. `class` is the class that actually runs, after container bindings. |
 | `schema` | JSON Schema of the action data, converted from the Laravel validation rules. An action whose rules cannot be read gets `{"type": "object"}`. |
-| `mcp_servers` | Routes at `nuxbe-mcp` or below, sorted by path. May be empty. `name` is the path below `nuxbe-mcp` with `/` replaced by `-` (`/nuxbe-mcp/a/tickets` is `a-tickets`), the root is `nuxbe`. |
+| `mcp_servers` | Routes at `nuxbe-mcp` or below, sorted by path. May be empty. `name` is the path below `nuxbe-mcp` with `/` replaced by `-` (`/nuxbe-mcp/a/tickets` is `a-tickets`), the root is `nuxbe`. `nuxbe` (for anything but the root), `core` and duplicates get a suffix such as `-2`. |
 
 The response carries `ETag: "<hash>"` and `Cache-Control: private, no-cache`. Send the ETag back in `If-None-Match` and the server answers `304 Not Modified` with an empty body while nothing changed.
 
@@ -67,14 +67,14 @@ Converted schemas are cached for one hour per set of action classes and installe
 
 ### `POST /api/cli/actions/{name}`
 
-The JSON body is the action data. Route and query parameters are not passed to the action.
+The JSON body is the action data. Route and query parameters are not passed to the action. A JSON list runs the action once per item, but only for actions that support bulk execution; any other action answers 422 with `errors.body`.
 
 | Status | Body |
 | --- | --- |
 | 201 (names ending in `.create`), otherwise 200 | `{"message": "success", "data": ...}`, `data` is `null` when the action returns a bool or nothing |
 | 404 | `{"message": "action not found"}`, or `{"message": "not found"}` when the action hits a missing model |
 | 422 | `{"message": "validation failed", "errors": {"field": ["..."]}}` |
-| 403 | `{"message": "forbidden", "errors": "..."}` |
+| 403 | `{"message": "forbidden", "errors": "..."}`, also when the action throws an authorization exception |
 | 500 | `{"message": "internal server error", "errors": "..."}`, `errors` is `null` in production. The error is reported to the exception handler |
 | other | HTTP exceptions thrown by an action keep their status and Laravel's error body |
 
@@ -87,7 +87,7 @@ Same body and error responses, but the action is only permission checked and val
 | Rule | Schema |
 | --- | --- |
 | `string`, `integer`, `numeric`/`decimal`, `boolean`, `array` | `type` |
-| `date`, `date_format` | `string` with format `date`, or `date-time` when the format has a date and a time part. A time only format such as `H:i` gives `x-format` with the format string instead |
+| `date`, `date_format` | `string` with format `date`, or `date-time` when the format has a date and a time part. Formats `c`, `r` and `U` are `date-time`. A time only format such as `H:i` gives `x-format` with the format string instead |
 | `email`, `uuid`, `url` | `string` with format `email`, `uuid`, `uri` |
 | `json` | `string` |
 | `nullable` | adds `"null"` to `type` |

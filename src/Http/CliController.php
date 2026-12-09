@@ -5,6 +5,8 @@ namespace TeamNiftyGmbH\NuxbeCliManifest\Http;
 use Composer\InstalledVersions;
 use FluxErp\Actions\ActionManager;
 use FluxErp\Actions\FluxAction;
+use FluxErp\Contracts\SupportsBulkExecution;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -64,12 +66,9 @@ class CliController
                 && ! str_contains($uri, '{'))
             ->unique()
             ->sort()
-            ->map(fn (string $uri) => [
-                'name' => $uri === 'nuxbe-mcp' ? 'nuxbe' : str_replace('/', '-', Str::after($uri, 'nuxbe-mcp/')),
-                'path' => '/'.$uri,
-            ])
             ->values()
             ->all();
+        $mcpServers = $this->mcpServers($mcpServers);
 
         $hash = hash('sha256', json_encode([$fluxVersion, $packages, $actions, $mcpServers]));
 
@@ -116,9 +115,18 @@ class CliController
             );
         }
 
+        // Only the JSON body is action data, route parameters and the query string stay out
+        $data = $request->json()->all();
+
+        if ($data !== [] && array_is_list($data) && ! is_a($class, SupportsBulkExecution::class, true)) {
+            return response()->json(
+                ['message' => 'validation failed', 'errors' => ['body' => ['This action takes a single JSON object, not a list.']]],
+                Response::HTTP_UNPROCESSABLE_ENTITY
+            );
+        }
+
         try {
-            // Only the JSON body is action data, route parameters and the query string stay out
-            $instance = $class::make($request->json()->all())
+            $instance = $class::make($data)
                 ->checkPermission()
                 ->validate();
 
@@ -140,7 +148,7 @@ class CliController
                 ['message' => 'validation failed', 'errors' => $e->errors()],
                 Response::HTTP_UNPROCESSABLE_ENTITY
             );
-        } catch (UnauthorizedException $e) {
+        } catch (UnauthorizedException|AuthorizationException $e) {
             return response()->json(
                 ['message' => 'forbidden', 'errors' => $e->getMessage()],
                 Response::HTTP_FORBIDDEN
@@ -172,7 +180,9 @@ class CliController
 
         try {
             return (bool) $request->user()?->can('action.'.$class::name());
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            report($e);
+
             return false;
         }
     }
@@ -191,7 +201,10 @@ class CliController
 
             throw new RuntimeException('Action class ['.$class.'] does not resolve to a FluxAction');
         } catch (Throwable $e) {
-            report($e);
+            // The manifest is fetched often, one report per stale class and hour is enough
+            if (Cache::add('nuxbe-cli-manifest.stale.'.hash('sha256', $class), true, 3600)) {
+                report($e);
+            }
 
             return null;
         }
@@ -201,8 +214,37 @@ class CliController
     {
         try {
             return RulesToJsonSchema::convert($class::make([])->setRulesFromRulesets()->getRules());
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            // Bounded by the schema cache: once per class and hour
+            report($e);
+
             return ['type' => 'object'];
         }
+    }
+
+    /**
+     * Names are the path below nuxbe-mcp with / as -. "nuxbe" belongs to the root and "core" to the
+     * CLI itself, so those and any duplicate get a numeric suffix.
+     *
+     * @param  array<int, string>  $uris  sorted, so the root comes first
+     */
+    protected function mcpServers(array $uris): array
+    {
+        $taken = ['core' => true];
+        $servers = [];
+
+        foreach ($uris as $uri) {
+            $base = $uri === 'nuxbe-mcp' ? 'nuxbe' : str_replace('/', '-', Str::after($uri, 'nuxbe-mcp/'));
+            $name = $base;
+
+            for ($i = 2; isset($taken[$name]) || ($uri !== 'nuxbe-mcp' && $name === 'nuxbe'); $i++) {
+                $name = $base.'-'.$i;
+            }
+
+            $taken[$name] = true;
+            $servers[] = ['name' => $name, 'path' => '/'.$uri];
+        }
+
+        return $servers;
     }
 }
