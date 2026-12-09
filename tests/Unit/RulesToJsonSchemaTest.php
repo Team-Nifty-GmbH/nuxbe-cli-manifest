@@ -200,3 +200,41 @@ test('wildcard without rules encodes items as an object', function (): void {
     expect(json_encode(RulesToJsonSchema::convert(['ids' => 'array', 'ids.*' => 'nullable'])))
         ->toBe('{"type":"object","properties":{"ids":{"type":"array","items":{}}}}');
 });
+
+test('a required if closure is not called and becomes a hint', function (): void {
+    $called = false;
+
+    $schema = schema([
+        'reason' => ['string', Rule::requiredIf(function () use (&$called) {
+            $called = true;
+
+            return true;
+        })],
+        'note' => ['string', Rule::excludeIf(function () use (&$called) {
+            $called = true;
+
+            return true;
+        })],
+        'code' => ['string', Rule::requiredIf(true)],
+    ]);
+
+    expect($called)->toBeFalse()
+        ->and($schema['properties']['reason'])->toBe(['type' => 'string', 'x-required-if' => 'required_if'])
+        ->and($schema['properties']['note'])->toBe(['type' => 'string'])
+        ->and($schema['required'])->toBe(['code']);
+});
+
+test('a nullable enum allows null', function (): void {
+    expect(schema(['size' => ['nullable', 'string', Rule::enum(Size::class)]])['properties']['size'])
+        ->toBe(['enum' => ['small', 'medium', 'large', null], 'type' => ['string', 'null']]);
+});
+
+test('a time only date format keeps the format as a hint', function (): void {
+    expect(schema(['opens_at' => 'date_format:H:i'])['properties']['opens_at'])
+        ->toBe(['x-format' => 'H:i', 'type' => 'string']);
+});
+
+test('iso, rfc and unix timestamp date formats are date-time', function (string $format): void {
+    expect(schema(['at' => 'date_format:'.$format])['properties']['at'])
+        ->toBe(['format' => 'date-time', 'type' => 'string']);
+})->with(['c', 'r', 'U']);
