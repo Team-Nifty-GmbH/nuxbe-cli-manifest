@@ -14,6 +14,8 @@ The service provider is discovered automatically. There is nothing to configure.
 
 ## Authentication
 
+The CLI logs in through the browser with [nuxbe-oauth](https://github.com/Team-Nifty-GmbH/nuxbe-oauth), which this package requires: it provides `/oauth/register`, `/oauth/authorize` and `/oauth/token` and hands out a Sanctum token. nuxbe-ai before 4.27.0 ships its own copy of those routes, so it cannot be installed next to this package; update it first.
+
 All routes use the same middleware as the Flux API: `throttle:api`, `auth:sanctum,token`, `ability:user,interface` and `localization`. Send a Flux API token as a bearer token. Permissions are checked per action.
 
 Any action whose `action.<name>` permission is granted to the user becomes callable over HTTP through this package, with the user's own rights. Grant those permissions with that in mind.
